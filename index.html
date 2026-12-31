@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Acesso com código</title>
+<style>
+  * { box-sizing:border-box; } body { margin:0; min-height:100dvh; display:grid; place-items:center; padding:20px; background:#141416; color:#f2efe9; font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  form { width:min(380px,100%); } h1 { margin:0 0 4px; font-size:22px; } p { margin:0 0 20px; color:#a9a49b; font-size:14.5px; } label { display:block; font-size:14px; margin-bottom:6px; }
+  input { width:100%; height:50px; padding:0 14px; border:1px solid #45454d; border-radius:10px; background:#1d1d20; color:inherit; font:600 18px/1 ui-monospace,Menlo,monospace; letter-spacing:.04em; } button { width:100%; height:50px; margin-top:12px; border:0; border-radius:10px; background:#4aa0ff; color:#0c1420; font:inherit; font-weight:600; cursor:pointer; } button:disabled { opacity:.6; cursor:default; } :focus-visible { outline:2px solid #4aa0ff; outline-offset:2px; }
+  #m { min-height:44px; margin:10px 0 0; color:#ffb9ab; font-size:14px; }
+</style></head><body><form id="f" hidden><h1>Acesso com código</h1><p>Digite o código que você recebeu. Este aparelho fica liberado depois disso.</p><label for="c">Código</label><input id="c" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx"><button id="b">Entrar</button><p id="m" role="alert"></p></form>
+<script>
+const SAL = 'xRnSrG0f2P7B2pDpJV1Bnw==', VOLTAS = 1000000, B = new URL('./', location.href).pathname, $ = i => document.getElementById(i), fala = t => { $('f').hidden = false; $('m').textContent = t; };
+const banco = () => new Promise((ok, no) => { const r = indexedDB.open('planta:' + B, 1); r.onupgradeneeded = () => r.result.createObjectStore('d'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const usa = async (modo, f) => { const b = await banco(); try { return await new Promise((ok, no) => { const r = f(b.transaction('d', modo).objectStore('d')); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); } finally { b.close(); } };
+let inicio = ''; const confere = async k => { const r = await fetch('./manifesto.bin', { cache: 'no-store' }); if (!r.ok) throw new Error('rede'); const b = await r.arrayBuffer(); try { inicio = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, k, b.slice(12)))).inicio; return true; } catch { return false; } };
+async function entra() { await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }); await navigator.serviceWorker.ready; location.search || !/\/(index\.html)?$/.test(location.pathname) ? location.reload() : location.replace('./?p=' + inicio); }
+$('f').onsubmit = async e => { e.preventDefault(); const t = $('c').value.toLowerCase().replace(/[^a-z0-9]/g, ''); if (!t) return fala('Digite o código.'); $('b').disabled = true; $('b').textContent = 'Conferindo…'; $('m').textContent = '';
+  try { const o = await crypto.subtle.importKey('raw', new TextEncoder().encode(t), 'PBKDF2', false, ['deriveKey']), k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: Uint8Array.from(atob(SAL), c => c.charCodeAt(0)), iterations: VOLTAS }, o, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    if (await confere(k)) { await usa('readwrite', s => s.put(k, 'chave')); sessionStorage.removeItem('t'); return await entra(); } fala('Código incorreto. Confira as letras e os números.'); $('c').select(); } catch { fala('Não consegui abrir. Confira a internet e, se estiver em janela anônima, tente em uma janela normal.'); }
+  $('b').disabled = false; $('b').textContent = 'Entrar'; };
+(async () => { if (!('serviceWorker' in navigator) || !window.crypto?.subtle) return fala('Este navegador não abre a página. Tente no Chrome ou no Safari atualizado.');
+  try { const k = await usa('readonly', s => s.get('chave')), n = +(sessionStorage.getItem('t') || 0); if (k && n < 2 && await confere(k)) { sessionStorage.setItem('t', n + 1); return await entra(); } } catch {} $('f').hidden = false; $('c').focus(); })();
+</script></body></html>
